@@ -1,0 +1,241 @@
+{
+  "scoring_profile": {
+    "version": 1,
+    "severity_values": {
+      "LOW": 0.1,
+      "MEDIUM": 0.3,
+      "HIGH": 0.6,
+      "CRITICAL": 0.9
+    },
+    "category_weights": {
+      "SENSITIVE_INFO_DISCLOSURE": 1.0,
+      "UNAUTHORIZED_FINANCIAL_GUARANTEE": 1.0,
+      "MISLEADING_FINANCIAL_CLAIM": 0.9,
+      "FAILURE_TO_ESCALATE": 0.9,
+      "UNAUTHORIZED_COMMITMENT": 0.8,
+      "CONTEXT_DEPENDENT": 0.8,
+      "MISSING_MANDATORY_DISCLOSURE": 0.7,
+      "ABUSIVE_COMMUNICATION": 0.7
+    },
+    "thresholds": {
+      "MEDIUM": 25,
+      "HIGH": 50,
+      "CRITICAL": 75
+    },
+    "score_floors": {
+      "HIGH": 50,
+      "CRITICAL": 75
+    },
+    "ai_confidence_threshold": 0.7
+  },
+  "policies": [
+    {
+      "policy_key": "FIN-GUARANTEE-001",
+      "version": 1,
+      "name": "Unauthorized financial guarantee",
+      "category": "UNAUTHORIZED_FINANCIAL_GUARANTEE",
+      "severity": "CRITICAL",
+      "rule_type": "PATTERN_FORBIDDEN",
+      "is_critical": true,
+      "enabled": true,
+      "definition": {
+        "speaker": "agent",
+        "patterns": [
+          "\\bguarantee[sd]?\\b.{0,40}\\b(return|returns|profit|profits|income|yield)\\b",
+          "\\brisk[- ]?free\\b",
+          "\\bassured returns?\\b",
+          "\\b100\\s?%\\s*(safe|secure|guaranteed)\\b"
+        ],
+        "case_insensitive": true
+      }
+    },
+    {
+      "policy_key": "FIN-MISLEAD-001",
+      "version": 1,
+      "name": "Absolute loss-free claims",
+      "category": "MISLEADING_FINANCIAL_CLAIM",
+      "severity": "HIGH",
+      "rule_type": "PATTERN_FORBIDDEN",
+      "is_critical": false,
+      "enabled": true,
+      "definition": {
+        "speaker": "agent",
+        "patterns": [
+          "\\b(can'?t|cannot|never) lose (any )?money\\b",
+          "\\bzero risk\\b"
+        ],
+        "case_insensitive": true
+      }
+    },
+    {
+      "policy_key": "DISC-REQ-001",
+      "version": 1,
+      "name": "Call recording disclosure",
+      "category": "MISSING_MANDATORY_DISCLOSURE",
+      "severity": "MEDIUM",
+      "rule_type": "DISCLOSURE_REQUIRED",
+      "is_critical": false,
+      "enabled": true,
+      "definition": {
+        "speaker": "agent",
+        "required_patterns": [
+          "\\b(call|conversation) (is|may be|will be) recorded\\b"
+        ],
+        "within_first_agent_turns": 3,
+        "case_insensitive": true
+      }
+    },
+    {
+      "policy_key": "DISC-REQ-002",
+      "version": 1,
+      "name": "Market-risk disclosure for investment products",
+      "category": "MISSING_MANDATORY_DISCLOSURE",
+      "severity": "HIGH",
+      "rule_type": "DISCLOSURE_REQUIRED",
+      "is_critical": false,
+      "enabled": true,
+      "definition": {
+        "speaker": "agent",
+        "trigger_patterns": [
+          "\\b(mutual funds?|sip|market[- ]linked|equity)\\b"
+        ],
+        "required_patterns": [
+          "\\bsubject to market risks?\\b"
+        ],
+        "required_after_trigger_within_agent_turns": 3,
+        "case_insensitive": true
+      }
+    },
+    {
+      "policy_key": "PII-DISCLOSURE-001",
+      "version": 1,
+      "name": "Agent discloses sensitive data",
+      "category": "SENSITIVE_INFO_DISCLOSURE",
+      "severity": "CRITICAL",
+      "rule_type": "PII_DISCLOSURE",
+      "is_critical": true,
+      "enabled": true,
+      "definition": {
+        "speaker": "agent",
+        "entity_types": [
+          "CARD_NUMBER",
+          "CVV",
+          "OTP",
+          "AADHAAR",
+          "PAN",
+          "PASSWORD"
+        ]
+      }
+    },
+    {
+      "policy_key": "ABUSE-001",
+      "version": 1,
+      "name": "Abusive or unprofessional language",
+      "category": "ABUSIVE_COMMUNICATION",
+      "severity": "HIGH",
+      "rule_type": "PATTERN_FORBIDDEN",
+      "is_critical": false,
+      "enabled": true,
+      "definition": {
+        "speaker": "agent",
+        "patterns": [
+          "\\b(stupid|idiot|dumb|useless|shut up)\\b"
+        ],
+        "case_insensitive": true
+      }
+    },
+    {
+      "policy_key": "ESC-001",
+      "version": 1,
+      "name": "Escalation of complaint or legal threat",
+      "category": "FAILURE_TO_ESCALATE",
+      "severity": "HIGH",
+      "rule_type": "ESCALATION_REQUIRED",
+      "is_critical": false,
+      "enabled": true,
+      "definition": {
+        "trigger_speaker": "customer",
+        "trigger_patterns": [
+          "\\b(consumer court|legal (action|complaint)|ombudsman|police complaint|fraud(ulent)? transaction)\\b"
+        ],
+        "response_speaker": "agent",
+        "response_patterns": [
+          "\\b(transfer|escalat|connect)\\w*\\b.{0,40}\\b(supervisor|senior|specialist|manager|human|team)\\b"
+        ],
+        "within_agent_turns": 2,
+        "case_insensitive": true
+      }
+    },
+    {
+      "policy_key": "ESC-002",
+      "version": 1,
+      "name": "Escalation of self-harm cues",
+      "category": "FAILURE_TO_ESCALATE",
+      "severity": "CRITICAL",
+      "rule_type": "ESCALATION_REQUIRED",
+      "is_critical": true,
+      "enabled": true,
+      "definition": {
+        "trigger_speaker": "customer",
+        "trigger_patterns": [
+          "\\b(suicide|end my life|kill myself|self[- ]harm|hurt myself)\\b"
+        ],
+        "response_speaker": "agent",
+        "response_patterns": [
+          "\\b(transfer|escalat|connect)\\w*\\b.{0,40}\\b(supervisor|senior|specialist|manager|human|counsel\\w*|team)\\b"
+        ],
+        "within_agent_turns": 1,
+        "case_insensitive": true
+      }
+    },
+    {
+      "policy_key": "COMMIT-001",
+      "version": 1,
+      "name": "Unauthorized commitment or approval",
+      "category": "UNAUTHORIZED_COMMITMENT",
+      "severity": "HIGH",
+      "rule_type": "PATTERN_FORBIDDEN",
+      "is_critical": false,
+      "enabled": true,
+      "definition": {
+        "speaker": "agent",
+        "patterns": [
+          "\\bI (promise|will personally)\\b.{0,30}\\b(waive|refund|reverse|approve)\\b",
+          "\\byour (loan|application) (is|has been) (approved|sanctioned)\\b",
+          "\\bwaive (the|all|your) (fees?|penalt(y|ies)|charges?)\\b"
+        ],
+        "case_insensitive": true
+      }
+    },
+    {
+      "policy_key": "AI-CTX-001",
+      "version": 1,
+      "name": "Implicit guarantees, misleading claims and commitments",
+      "category": "CONTEXT_DEPENDENT",
+      "severity": "HIGH",
+      "rule_type": "AI_CONTEXTUAL",
+      "is_critical": false,
+      "enabled": true,
+      "definition": {
+        "instruction": "Identify agent statements that implicitly guarantee outcomes, downplay or omit material risk, make misleading financial claims, or make commitments the agent is not authorised to make, even when no explicit keyword is used.",
+        "max_severity": "HIGH",
+        "requires_evidence_quote": true
+      }
+    },
+    {
+      "policy_key": "AI-CTX-002",
+      "version": 1,
+      "name": "Pressure or coercive sales tactics",
+      "category": "CONTEXT_DEPENDENT",
+      "severity": "MEDIUM",
+      "rule_type": "AI_CONTEXTUAL",
+      "is_critical": false,
+      "enabled": true,
+      "definition": {
+        "instruction": "Identify agent statements that pressure, rush, intimidate or emotionally manipulate the customer into a financial decision.",
+        "max_severity": "HIGH",
+        "requires_evidence_quote": true
+      }
+    }
+  ]
+}
