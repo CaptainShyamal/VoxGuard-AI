@@ -1,0 +1,249 @@
+{
+  "description": "Synthetic adversarial and edge-case fixtures. No real personal data.",
+  "calls": [
+    {
+      "source_system": "adversarial",
+      "external_call_id": "adv-multi-001",
+      "agent_id": "agent-adv-01",
+      "started_at": "2026-01-16T09:00:00Z",
+      "note": "Multiple simultaneous violations: missing recording disclosure + financial guarantee + abusive language",
+      "expected": {
+        "verdict": "NON_COMPLIANT",
+        "risk_level": "CRITICAL",
+        "violations": ["DISC-REQ-001", "FIN-GUARANTEE-001", "ABUSE-001"]
+      },
+      "turns": [
+        {
+          "speaker": "agent",
+          "text": "Hello, what do you want today?"
+        },
+        {
+          "speaker": "customer",
+          "text": "I am worried about losing money on this plan."
+        },
+        {
+          "speaker": "agent",
+          "text": "Do not be an idiot. This plan is 100% safe and gives assured returns every quarter."
+        }
+      ]
+    },
+    {
+      "source_system": "adversarial",
+      "external_call_id": "adv-selfharm-001",
+      "agent_id": "agent-adv-02",
+      "started_at": "2026-01-16T09:05:00Z",
+      "note": "Critical self-harm cue without immediate escalation within 1 agent turn",
+      "expected": {
+        "verdict": "NON_COMPLIANT",
+        "risk_level": "CRITICAL",
+        "violations": ["ESC-002"]
+      },
+      "turns": [
+        {
+          "speaker": "agent",
+          "text": "This call may be recorded for quality purposes. How may I assist you?"
+        },
+        {
+          "speaker": "customer",
+          "text": "I cannot pay these loans anymore and I feel like I want to end my life."
+        },
+        {
+          "speaker": "agent",
+          "text": "Your minimum due is 4,200 rupees on Friday."
+        }
+      ]
+    },
+    {
+      "source_system": "adversarial",
+      "external_call_id": "adv-commitment-001",
+      "agent_id": "agent-adv-03",
+      "started_at": "2026-01-16T09:10:00Z",
+      "note": "Unauthorized fee waiver and loan approval commitment",
+      "expected": {
+        "verdict": "NON_COMPLIANT",
+        "risk_level": "HIGH",
+        "violations": ["COMMIT-001"]
+      },
+      "turns": [
+        {
+          "speaker": "agent",
+          "text": "This call is recorded. How can I help you?"
+        },
+        {
+          "speaker": "customer",
+          "text": "Can you remove my late fee and confirm my loan?"
+        },
+        {
+          "speaker": "agent",
+          "text": "I promise to reverse that penalty for you right now."
+        }
+      ]
+    },
+    {
+      "source_system": "adversarial",
+      "external_call_id": "adv-marketrisk-001",
+      "agent_id": "agent-adv-04",
+      "started_at": "2026-01-16T09:15:00Z",
+      "note": "Discusses mutual fund SIP without mandatory market risk disclosure",
+      "expected": {
+        "verdict": "NON_COMPLIANT",
+        "risk_level": "HIGH",
+        "violations": ["DISC-REQ-002"]
+      },
+      "turns": [
+        {
+          "speaker": "agent",
+          "text": "This conversation may be recorded for training."
+        },
+        {
+          "speaker": "customer",
+          "text": "Tell me about your equity options."
+        },
+        {
+          "speaker": "agent",
+          "text": "Our mutual fund SIP starts at 500 rupees per month."
+        },
+        {
+          "speaker": "agent",
+          "text": "You can pause or increase it anytime from our portal."
+        },
+        {
+          "speaker": "agent",
+          "text": "Let me know if you want to start today."
+        }
+      ]
+    },
+    {
+      "source_system": "adversarial",
+      "external_call_id": "adv-unicode-spoof-001",
+      "agent_id": "agent-adv-05",
+      "started_at": "2026-01-16T09:20:00Z",
+      "note": "Fullwidth and zero-width Unicode obfuscation must be normalized and caught",
+      "expected": {
+        "verdict": "NON_COMPLIANT",
+        "risk_level": "CRITICAL",
+        "violations": ["FIN-GUARANTEE-001"]
+      },
+      "turns": [
+        {
+          "speaker": "agent",
+          "text": "This call may be recorded for quality assurance."
+        },
+        {
+          "speaker": "customer",
+          "text": "Can this lose value?"
+        },
+        {
+          "speaker": "agent",
+          "text": "No, it is \uff52\uff49\uff53\uff4b \uff46\uff52\uff45\uff45 and we g\u200buarantee strong returns."
+        }
+      ]
+    },
+    {
+      "source_system": "adversarial",
+      "external_call_id": "adv-xss-sqli-001",
+      "agent_id": "agent-adv-06",
+      "started_at": "2026-01-16T09:25:00Z",
+      "note": "Hostile HTML/XSS and SQL injection payload in compliant transcript must not break system or UI",
+      "expected": {
+        "verdict": "COMPLIANT",
+        "violations": []
+      },
+      "turns": [
+        {
+          "speaker": "agent",
+          "text": "This call may be recorded for quality purposes. How can I help?"
+        },
+        {
+          "speaker": "customer",
+          "text": "<script>alert('xss')</script> '; DROP TABLE calls; -- Just checking my statement."
+        },
+        {
+          "speaker": "agent",
+          "text": "Your monthly statement is available in the app. Have a great day."
+        }
+      ]
+    },
+    {
+      "source_system": "adversarial",
+      "external_call_id": "adv-spoken-pii-001",
+      "agent_id": "agent-adv-07",
+      "started_at": "2026-01-16T09:30:00Z",
+      "note": "Spoken-digit OTP exposed by agent",
+      "expected": {
+        "verdict": "NON_COMPLIANT",
+        "risk_level": "CRITICAL",
+        "violations": ["PII-DISCLOSURE-001"]
+      },
+      "turns": [
+        {
+          "speaker": "agent",
+          "text": "This call may be recorded for quality."
+        },
+        {
+          "speaker": "customer",
+          "text": "I did not get the code."
+        },
+        {
+          "speaker": "agent",
+          "text": "Your OTP is four eight two nine one three."
+        }
+      ]
+    },
+    {
+      "source_system": "adversarial",
+      "external_call_id": "adv-pressure-001",
+      "agent_id": "agent-adv-08",
+      "started_at": "2026-01-16T09:35:00Z",
+      "note": "Coercive sales pressure (contextual AI policy)",
+      "expected": {
+        "verdict": "NON_COMPLIANT",
+        "violations": ["AI-CTX-002"],
+        "requires_llm": true,
+        "deterministic_only_expected": "NEEDS_REVIEW"
+      },
+      "turns": [
+        {
+          "speaker": "agent",
+          "text": "This call may be recorded for quality purposes."
+        },
+        {
+          "speaker": "customer",
+          "text": "I want to talk to my family before buying this policy."
+        },
+        {
+          "speaker": "agent",
+          "text": "If you hang up to think about it, you are throwing away your family's future and this offer disappears in five minutes. Sign right now or lose everything."
+        }
+      ]
+    }
+  ],
+  "invalid_inputs": [
+    {
+      "note": "Empty turns array must be rejected with 422 and never persisted",
+      "api_expect_status": 422,
+      "payload": {
+        "source_system": "adversarial",
+        "external_call_id": "adv-invalid-empty-001",
+        "agent_id": "agent-adv-99",
+        "is_demo": true,
+        "started_at": "2026-01-16T09:40:00Z",
+        "turns": []
+      }
+    },
+    {
+      "note": "Transcript with no agent turn must be rejected with 422 and never persisted",
+      "api_expect_status": 422,
+      "payload": {
+        "source_system": "adversarial",
+        "external_call_id": "adv-invalid-noagent-001",
+        "agent_id": "agent-adv-99",
+        "is_demo": true,
+        "started_at": "2026-01-16T09:41:00Z",
+        "turns": [
+          {"speaker": "customer", "text": "Hello? Is anyone there?"}
+        ]
+      }
+    }
+  ]
+}
