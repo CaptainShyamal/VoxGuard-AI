@@ -8,6 +8,7 @@ import { AppShell } from '../components/AppShell';
 import { ErrorState } from '../components/ErrorState';
 import { TranscriptView } from '../components/TranscriptView';
 import { CallsPage } from '../pages/CallsPage';
+import { SignInPage } from '../pages/SignInPage';
 import { VerdictBadge } from '../components/VerdictBadge';
 
 describe('VoxGuard frontend core components and states', () => {
@@ -215,6 +216,63 @@ describe('VoxGuard frontend core components and states', () => {
     await waitFor(() => {
       const callUrls = fetchMock.mock.calls.map((c) => String(c[0]));
       expect(callUrls.some((u) => u.includes('needs_attention=true'))).toBe(true);
+    });
+  });
+
+  it('SignInPage exposes password visibility toggle and one-click local default sign-in', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      if (headers.get('X-API-Key') === 'change-me-dashboard') {
+        return new Response(
+          JSON.stringify({
+            api_status: 'ok',
+            database_connected: true,
+            database_source: 'local',
+            database_version: 'PostgreSQL 16.6',
+            llm_provider: 'groq',
+            llm_model: null,
+            llm_status: 'healthy',
+            llm_fallback_enabled: true,
+            llm_recent_error_rate: 0,
+            queue_depth: 0,
+            oldest_queued_age_seconds: null,
+            jobs_by_status: {},
+            analyses_by_status: {},
+            latency_p50_ms: null,
+            latency_p95_ms: null,
+            recent_errors: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ detail: { code: 'UNAUTHORIZED', message: 'Invalid key' } }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    render(
+      <AuthProvider>
+        <SignInPage />
+      </AuthProvider>,
+    );
+
+    const input = screen.getByLabelText('Dashboard API key') as HTMLInputElement;
+    expect(input.type).toBe('password');
+    expect(screen.getByText('.env.example')).toBeInTheDocument();
+    expect(screen.getByText('change-me-dashboard')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show key' }));
+    expect(input.type).toBe('text');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide key' }));
+    expect(input.type).toBe('password');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with local default' }));
+    await waitFor(() => {
+      expect(input.value).toBe('change-me-dashboard');
+      expect(sessionStorage.getItem('voxguard_dashboard_key')).toBe('change-me-dashboard');
+      const authHeaders = fetchMock.mock.calls.map((c) => new Headers(c[1]?.headers).get('X-API-Key'));
+      expect(authHeaders).toContain('change-me-dashboard');
     });
   });
 });
