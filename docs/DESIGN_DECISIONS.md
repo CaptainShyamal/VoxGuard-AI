@@ -28,7 +28,7 @@ Each decision lists context, choice, and trade-off so it can be defended or chan
 - **Trade-off:** Two payloads differing only in PII values hash identically and are treated as duplicates.
 
 ## ADR-06: Risk scoring
-**Inputs per violation *i*:** severity `s_i` ∈ {LOW 0.10, MEDIUM 0.30, HIGH 0.60, CRITICAL 0.90}; category weight `w_i` ∈ (0,1] (SENSITIVE_INFO 1.0, FINANCIAL_GUARANTEE 1.0, MISLEADING_CLAIM 0.9, FAILURE_TO_ESCALATE 0.9, COMMITMENT 0.8, CONTEXT_DEPENDENT 0.8, MISSING_DISCLOSURE 0.7, ABUSIVE 0.7); confidence `c_i` ∈ [0,1] (deterministic = 1; AI = model-reported, clamped).
+**Inputs per violation *i*:** severity `s_i` ∈ {LOW 0.10, MEDIUM 0.30, HIGH 0.60, CRITICAL 0.90}; category weight `w_i` ∈ (0,1] (`SENSITIVE_INFO_DISCLOSURE` 1.0, `UNAUTHORIZED_FINANCIAL_GUARANTEE` 1.0, `MISLEADING_FINANCIAL_CLAIM` 0.9, `FAILURE_TO_ESCALATE` 0.9, `UNAUTHORIZED_COMMITMENT` 0.8, `CONTEXT_DEPENDENT` 0.8, `MISSING_MANDATORY_DISCLOSURE` 0.7, `ABUSIVE_COMMUNICATION` 0.7); confidence `c_i` ∈ [0,1] (deterministic = 1; AI = model-reported, clamped).
 
 **Formula (noisy-OR):** `p_i = s_i · w_i · c_i`; `raw = 1 − Π(1 − p_i)`; `score = round_half_up(100 · raw)`.
 - Bounded: each `p_i ∈ [0,1)` so `raw ∈ [0,1)`; clamp to 0-100 defensively.
@@ -67,16 +67,29 @@ These values are not tuned on data; they are an explicit, auditable starting pro
 Failed or partial analysis yields `INCOMPLETE`/`NEEDS_REVIEW` with NULL score, enforced by DB `CHECK`s. The dashboard shows a "needs attention" queue rather than counting these as compliant.
 
 ## ADR-09: LLM output is verified, not trusted
-Schema validation (Pydantic), mandatory evidence quote that must be a substring of the redacted turn text, severity capped by policy, temperature 0, single retry. The provider is behind an interface (`llm/base.py`) with `GroqProvider` and `DisabledProvider`; the model name is configuration. Groq JSON mode guarantees valid JSON syntax, not schema conformance, so our own validation remains necessary. Model availability and rate limits must be verified on the account before benchmarks.
+Schema validation (`extra="forbid"`), mandatory evidence quote that must be an exact substring of the redacted turn text, severity capped by policy, temperature 0, bounded retries (`LLM_MAX_RETRIES`, plus `Retry-After` / rate-limit header backoff on HTTP 429), and overlapping turn-window chunking for oversized transcripts (`_split_transcript_windows`) so long calls fit within tight model TPM limits without silently dropping turns. The provider is behind an interface (`llm/base.py`) with `GroqProvider` and `DisabledProvider`; the model name is configuration (no model id hardcoded in `src/`). Groq JSON mode guarantees valid JSON syntax, not schema conformance, so our own validation remains necessary. Model availability and rate limits must be verified on the account before benchmarks.
 
 ## ADR-10: Regex rule engine with safeguards
 Policies are data (`definition` JSON) so they are configurable without redeploy. Regexes are length-limited, compiled at write time, statically screened for nested unbounded quantifiers, and executed with a per-call time budget. Python's `re` has no timeout, so the guard is heuristic plus input-size bounds; a linear-time engine (RE2) is the documented upgrade if policies come from less trusted authors.
 
 ## ADR-11: Local Postgres by default, Supabase by configuration
-The mandated one-command run must work on an evaluator machine with no credentials, so Compose ships a local PostgreSQL. Supabase is supported by changing `DATABASE_URL` / `MIGRATION_DATABASE_URL`. Benchmarks must say which was used. **Needs approval** (see README "Assumptions").
+The one-command run works on a clean machine with zero external credentials via Compose PostgreSQL 16.6 (`migrate`, `api`, and `worker` share the single built image `yubi-challenge-voxguard-ai-backend:local` so Compose builds Python dependencies once). Supabase is enabled solely via `.env` (`DATABASE_URL` transaction pooler port 6543, `MIGRATION_DATABASE_URL` direct/session pooler port 5432). Benchmarks report `database_source` separately.
 
 ## ADR-12: Static API keys for v1
 Two keys (`INGEST_API_KEY`, `DASHBOARD_API_KEY`) compared in constant time. Simple and sufficient for evaluation; no per-user identity, so `actor` in audit logs is a role or a client-supplied operator label. Production needs OIDC/SSO and RBAC.
 
 ## ADR-13: Audit without hash chain
 Append-only triggers + revoked privileges give tamper *resistance* against application bugs, not against a DB superuser. Hash chaining was rejected for v1 because a global chain serialises writers (hurts the concurrency invariant).
+
+## ADR-14: Pinned dependency additions beyond skeleton
+| Package | Pinned version | Ecosystem | Justification |
+|---|---|---|---|
+| `ruff` | `0.8.6` | Python | Fast static linting backing `make lint` in CI/container |
+| `mypy` | `1.14.1` | Python | Strict static type checking over `src/voxguard` |
+| `psutil` | `6.1.1` | Python | Process RSS memory sampling in `scripts/benchmark.py` |
+| `python-dotenv` | `1.0.1` | Python | Consistent `.env` loading across CLI scripts and settings |
+| `@fontsource/ibm-plex-sans` | `5.3.0` | Frontend | Self-hosted UI typeface (no external CDN requests, strict CSP) |
+| `@fontsource/ibm-plex-mono` | `5.3.0` | Frontend | Self-hosted monospace typeface for call ids, hashes, transcripts, regexes |
+| `@testing-library/react` | `16.1.0` | Frontend (dev) | Component DOM testing for loading/error/empty states and XSS escaping |
+| `@testing-library/jest-dom` | `6.6.3` | Frontend (dev) | Semantic DOM assertions in Vitest |
+| `jsdom` | `25.0.1` | Frontend (dev) | Browser DOM environment for Vitest |

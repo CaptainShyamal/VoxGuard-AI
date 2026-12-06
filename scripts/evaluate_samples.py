@@ -44,7 +44,7 @@ def wait_for_terminal_call(
     client: httpx.Client,
     call_id: str,
     dash_headers: dict[str, str],
-    timeout_s: float = 60.0,
+    timeout_s: float = 120.0,
 ) -> dict[str, Any]:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:

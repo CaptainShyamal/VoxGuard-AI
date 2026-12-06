@@ -36,7 +36,7 @@ Validation: `turns` 1-2000; total chars ≤ `MAX_TRANSCRIPT_CHARS`; speakers nor
 Up to 100 items; response `200` with per-item `{index, status, call_id?, duplicate?, error?}`. Each item is its own transaction (one bad item does not affect others).
 
 ### `GET /calls`
-Query: `from`, `to`, `verdict`, `risk_level`, `status`, `agent_id`, `q` (external id prefix), `needs_attention=true`, `sort` (`started_at|risk_score`), `order`, `limit` (≤200), `cursor` (keyset). Returns `{items:[{call_id, external_call_id, agent_id, started_at, status, verdict, risk_score, risk_level, violation_count}], next_cursor}`.
+Query: `from`, `to`, `verdict`, `risk_level`, `status`, `agent_id`, `q` (external id prefix), `needs_attention=true`, `is_demo` (`true`/`false`), `sort` (`started_at|risk_score`), `order`, `limit` (≤200), `cursor` (keyset). Returns `{items:[{call_id, external_call_id, agent_id, is_demo, started_at, duration_seconds, status, verdict, ai_evaluation_status, risk_score, risk_level, score_is_lower_bound, violation_count}], next_cursor}`.
 
 ### `GET /calls/{call_id}`
 Responses expose `ai_evaluation_status` derived from `ai_coverage`: `FULL`→`COMPLETED`, `NOT_REQUIRED`→`SKIPPED`, `UNAVAILABLE`→`UNAVAILABLE`, `TIMEOUT`/`INVALID_OUTPUT`/`EGRESS_BLOCKED`→`FAILED`. Also includes `invariant_results` and `is_demo`.
@@ -67,14 +67,15 @@ Policy changes never alter existing analyses; use reprocess to re-evaluate.
 - `PATCH /incidents/{id}` — `{"status","assignee","resolution_notes"}`; resolving requires notes. Valid transitions: OPEN → INVESTIGATING → RESOLVED | FALSE_POSITIVE; OPEN → RESOLVED | FALSE_POSITIVE; RESOLVED/FALSE_POSITIVE → OPEN (reopen). Invalid → `409`.
 
 ## 5. Analytics (all computed from stored data)
-- `GET /analytics/summary?from=&to=` — totals, verdict counts, partial/failed counts, open incidents, average/p95 risk score.
-- `GET /analytics/timeseries?metric=calls|violations|risk_avg&interval=hour|day&from=&to=`
-- `GET /analytics/by-category`, `GET /analytics/risk-distribution`, `GET /analytics/agents?limit=` (highest non-compliance rate, minimum call count filter).
+- `GET /analytics/summary?from=&to=&is_demo=` — totals (`total_calls`, `processed_calls`, `pending_calls`, `partial_calls`, `failed_calls`), verdict counts, `needing_attention_calls` (distinct calls in `PARTIAL`, `FAILED`, `NEEDS_REVIEW`, or unanalysed state), `open_incidents`, `critical_incidents`, `compliance_rate`, `compliance_rate_denominator` (`"COMPLETED_CALLS"`), average/p95 risk score, `latency_p50_ms`, `latency_p95_ms`, `degraded_ai_calls`.
+  - **Compliance rate definition:** `compliance_rate = compliant_calls ÷ completed_calls` where denominator is calls whose current analysis reached `status = 'COMPLETED'`. When `completed_calls == 0` (e.g., all analyses are `PARTIAL` or `FAILED`), `compliance_rate` is `null` (rendered in the UI as **Not scored**). `PARTIAL` and `FAILED` analyses are never counted as compliant and never silently deflate or inflate completed compliance.
+- `GET /analytics/timeseries?metric=calls|violations|risk_avg&interval=hour|day&from=&to=&is_demo=&agent_id=`
+- `GET /analytics/by-category?from=&to=&is_demo=&agent_id=`, `GET /analytics/risk-distribution?from=&to=&is_demo=`, `GET /analytics/agents?limit=&min_calls=&from=&to=&is_demo=`
 - `GET /analytics/export?format=csv&…` — CSV of the filtered call list.
 
 ## 6. System
 - `GET /health/live` — process up. `GET /health/ready` — DB reachable and migrations at head.
-- `GET /system/status` — queue depth, oldest queued age, jobs by status, analyses by status, LLM provider state (configured/disabled, recent error rate), measured end-to-end latency percentiles over a time window (computed from `call_analyses.created_at/finished_at`).
+- `GET /system/status` — API status, DB connectivity + version + `database_source` (`local` | `supabase` | `external`), queue depth, oldest queued age, jobs by status, analyses by status, LLM provider state (`healthy` / `unconfigured` / `disabled` / `auth_error` / `rate_limited` / `degraded` / `unreachable`), recent error rate, measured end-to-end latency percentiles over finished analyses, and up to 20 recent failed/degraded evaluations.
 - `GET /system/invariants` — runs the audit queries from INVARIANTS.md; each count should be 0.
 - `GET /audit-logs?call_id=&event_type=&from=&to=&limit=&cursor=`
 

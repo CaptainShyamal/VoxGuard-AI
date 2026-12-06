@@ -3,78 +3,83 @@
 Voice-agent safety and compliance auditing framework — **Yubi Engineering Campus Challenge, Problem 4: AI Voice Agent Safety & Invariant Verification**.
 Candidate: Shyamal Jana · VIT-AP University · 23BCE7177
 
-## Implementation status (read first)
-| Area | Status |
-|---|---|
-| Documentation and design (`docs/`, `SUBMISSION.md`) | Complete (blueprint) |
-| Pinned dependencies (`requirements.txt`, `frontend/package-lock.json`) | Generated and resolved; build in a clean container not yet verified |
-| Seed policies and synthetic sample calls (`data/`) | Created |
-| Dockerfile / Compose / Makefile | Written; they reference code under `src/`, `migrations/`, `scripts/` that **does not exist yet** |
-| Backend, frontend, migrations, tests, scripts | **Not implemented** |
-| Benchmarks | **Not measured** — see `docs/BENCHMARK_REPORT.md` |
+## Implementation status
 
-Nothing in this repository claims measured results. `make run` below is the *target* behaviour once implementation lands.
+| Area | Status | Notes |
+|---|---|---|
+| Architecture, schema, invariants, security, ADRs (`docs/`) | Complete | Reconciled with implemented code and schema |
+| Backend (`src/voxguard/`, `migrations/`, `scripts/`) | Implemented & verified | FastAPI, SQLAlchemy 2, Alembic (`20261206_0001`), psycopg 3, `SKIP LOCKED` worker |
+| PII redaction, deterministic policy engine, ADR-06 risk scoring, invariant verifier | Implemented & verified | Unit, DB constraint/trigger, invariant, concurrency, and adversarial tests passing |
+| Groq contextual evaluation (`GroqProvider` + `DisabledProvider`) | Implemented & verified | Tested with `openai/gpt-oss-120b` (`check_llm.py`, `-m live_llm`) and zero-key `UNAVAILABLE` fallback |
+| React + TypeScript compliance dashboard (`frontend/`) | Implemented & verified | 7 operational pages + Sign-in; `tsc`, `vite build`, Vitest, and Chromium visual checks passing |
+| Docker & one-command local startup (`Dockerfile`, `docker-compose.yml`, `Makefile`) | Verified | Non-root UIDs (`10001` backend, `101` nginx), healthchecks, clean zero-key cold build < 3 min |
+| Supabase compatibility (`DATABASE_URL` pooler `6543`, `MIGRATION_DATABASE_URL` `5432`) | Verified | Migrated/seeded on PostgreSQL 17.12 with deny-all RLS; cleaned up after `M-HOSTED-DB` run |
+| Benchmarks (`docs/BENCHMARK_REPORT.md`) | Measured | All 4 classes (`M-LOCAL`, `M-MOCK`, `M-HOSTED-DB`, `M-LIVE-LLM`) reported separately |
 
-## One-command run (target)
+## Quick start (zero credentials required)
+
 ```bash
-make run      # build, start db+api+worker+frontend, seed policies, ingest data/sample_calls.json, print summary
+cp .env.example .env
+make run      # builds images, starts db + migrate + api + worker + frontend, seeds policies, runs 12 demo scenarios
 ```
-Open the dashboard at http://localhost:8080 and the API docs at http://localhost:8000/docs. No credentials are needed; without `GROQ_API_KEY` contextual (AI) policies cannot run and affected calls are reported **PARTIAL / NEEDS_REVIEW**, never compliant. Other targets: `make test`, `make test-invariants`, `make bench`, `make simulate`, `make down`, `make clean`.
+
+On Windows without POSIX `make`, run the Compose commands directly:
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d --build --wait
+docker compose exec -T api python scripts/seed_policies.py data/policies.default.json
+docker compose exec -T api python scripts/demo.py
+```
+
+Open the dashboard at `http://localhost:8080` (sign in with `DASHBOARD_API_KEY`, default `change-me-dashboard` in `.env.example`) and the interactive OpenAPI docs at `http://localhost:8000/docs`. With an empty `GROQ_API_KEY`, `GET /api/v1/system/status` reports `llm_status: "unconfigured"`, deterministic policies still run, and calls with enabled AI policies complete safely as **PARTIAL / NEEDS_REVIEW** (never **COMPLIANT**).
+
+### Common commands
+- `make up` / `make stop` / `make down` / `make clean`: manage containers and `pgdata` volume
+- `make migrate` / `make seed`: apply Alembic migrations and seed `data/policies.default.json`
+- `make demo`: run all 12 synthetic demo scenarios via the live HTTP API
+- `make evaluate` / `make simulate`: evaluate `data/sample_calls.json` and `data/adversarial_calls.json`
+- `make test` / `make test-invariants`: run full pytest suite and invariant markers (automatically pauses background `worker` during execution)
+- `make lint`: run `ruff check src tests scripts && mypy src`
+- `make benchmark`: run `scripts/benchmark.py --calls 500 --mode deterministic`
+- `make secret-scan`: verify no Groq keys, DB passwords, or JWTs appear in tracked files or `frontend/dist`
+
+### Enabling Groq & Supabase (optional via `.env`)
+- **Groq:** set `GROQ_API_KEY` in git-ignored `.env`, run `docker compose exec -T api python scripts/check_llm.py` to list models available on your account, and set `GROQ_MODEL` (verified model on this account: `openai/gpt-oss-120b`; `llama-3.3-70b-versatile` was not present in the key's model list).
+- **Supabase:** set `DATABASE_URL` (`postgresql+psycopg://...` port `6543` transaction pooler) and `MIGRATION_DATABASE_URL` (port `5432` direct or IPv4 session pooler if your host lacks IPv6), then run `docker compose exec -T api python scripts/check_db.py` and `docker compose run --rm migrate`.
 
 ## What it does
-Transcripts → validate/normalise → PII redaction → deterministic policy rules → LLM contextual evaluation (redacted text only) → bounded risk score and verdict → incidents, audit log, analytics, dashboard. The deterministic engine is authoritative for critical rules; the LLM can only add findings. See [ARCHITECTURE](docs/ARCHITECTURE.md) for diagrams and component contracts.
+Transcripts → validate/normalise → PII redaction at ingestion → idempotent storage (`UNIQUE(source_system, external_call_id)` + HMAC content hash) → `SKIP LOCKED` job leasing → deterministic policy rules (`PATTERN_FORBIDDEN`, `DISCLOSURE_REQUIRED`, `ESCALATION_REQUIRED`, `PII_DISCLOSURE`) → chunked Groq contextual evaluation over redacted turns only (egress-guarded) → bounded noisy-OR risk score & verdict (`risk.py`) → pre-commit invariant checks + DB constraints/triggers → single-transaction incident upsert & immutable audit logs → compliance dashboard.
+
+See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for diagrams and component contracts.
+
+## Dashboard previews (real local data)
+
+![VoxGuard Overview](docs/screenshots/02-overview-1440.png)
+
+![VoxGuard Call Details Signature View](docs/screenshots/04b-call-details-multi-1440.png)
+
+Additional screenshots (`01-signin-1440.png`, `03-calls-1440.png`, `04-call-details-1440.png`, `05-policies-1440.png`, `06-incidents-1440.png`, `07-analytics-1440.png`, `08-system-1440.png`, `09-overview-1024.png`) are stored under [docs/screenshots/](docs/screenshots/).
 
 ## Documentation
+
 | Document | Contents |
 |---|---|
-| [SUBMISSION.md](SUBMISSION.md) | Yubi write-up (≤ 800 words) |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, sequence/failure/LLM flows, frontend, capacity model |
-| [docs/DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md) | ADRs, risk-score formula and worked examples |
-| [docs/INVARIANTS.md](docs/INVARIANTS.md) | The 10 invariants: rule, why, enforcement, tests, failure behaviour |
-| [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) | Tables, constraints, indexes, pooling |
-| [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) | Endpoints and semantics |
-| [docs/TESTING.md](docs/TESTING.md) | Test matrix and acceptance criteria |
-| [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md) | Methodology and (empty) result tables |
-| [docs/SECURITY.md](docs/SECURITY.md) | Threat model and residual risks |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Local, Supabase, scaling, operations |
-| [docs/AI_ASSISTANCE_LOG.md](docs/AI_ASSISTANCE_LOG.md) | AI tools and reviewed flaws |
-| [docs/ANTIGRAVITY_MASTER_PROMPT.md](docs/ANTIGRAVITY_MASTER_PROMPT.md) | **Primary prompt** to paste into Antigravity (with credential setup steps) |
-| [docs/ANTIGRAVITY_PROMPTS.md](docs/ANTIGRAVITY_PROMPTS.md) | Fallback: smaller step-by-step phase prompts |
-| [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md) | Teaching guide, defence questions, glossary, checklist |
+| [SUBMISSION.md](SUBMISSION.md) | Challenge submission write-up (8 sections, ≤ 800 words) |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, sequence/LLM/state diagrams, frontend spec, capacity model |
+| [docs/DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md) | ADRs 01–14, risk-score formula, worked examples A–G, dependency additions |
+| [docs/INVARIANTS.md](docs/INVARIANTS.md) | Invariants I1–I10: rule, why, enforcement, tests, failure behaviour |
+| [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) | 9 tables, enums, CHECK/FK constraints, immutability triggers, RLS, pooling |
+| [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) | `/api/v1` endpoints, auth key split, metric definitions, error format |
+| [docs/TESTING.md](docs/TESTING.md) | Pytest, Vitest, lint, and end-to-end verification matrix |
+| [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md) | M-LOCAL, M-MOCK, M-HOSTED-DB, and M-LIVE-LLM results and projections |
+| [docs/SECURITY.md](docs/SECURITY.md) | Threat model T1–T13 and explicit residual risks |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Local Docker Compose vs Supabase pooler deployment and scaling |
+| [docs/AI_ASSISTANCE_LOG.md](docs/AI_ASSISTANCE_LOG.md) | Tools used and real reviewed AI-generated defects fixed during development |
+| [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md) | System walkthrough, defence Q&A, and glossary |
 
-## Repository structure
-Planned; items marked ✔ exist now.
-```
-.
-├── README.md ✔  SUBMISSION.md ✔
-├── Dockerfile ✔  docker-compose.yml ✔  Makefile ✔
-├── requirements.in ✔  requirements.txt ✔ (frozen)  .env.example ✔  .gitignore ✔
-├── alembic.ini                      # to implement
-├── migrations/                      # Alembic versions implementing DATABASE_SCHEMA.md
-├── src/voxguard/
-│   ├── main.py  config.py  worker.py
-│   ├── api/            # routers: calls, policies, violations, incidents, analytics, system
-│   ├── schemas/        # Pydantic request/response and rule-definition models
-│   ├── services/       # ingestion, preprocessing, pii, policy_engine, ai_evaluator,
-│   │                   # risk, invariants, incidents, audit, analytics
-│   ├── llm/            # base.py, groq_provider.py, disabled_provider.py, prompts.py
-│   ├── db/             # models, session, repositories
-│   └── simulation/     # seeded synthetic + adversarial transcript generators
-├── scripts/            # seed_policies.py, evaluate_samples.py, benchmark.py, simulate_adversarial.py
-├── tests/              # unit, integration, api, db, invariants, adversarial, performance
-├── data/               # policies.default.json ✔  sample_calls.json ✔
-├── frontend/           # package.json ✔ package-lock.json ✔ Dockerfile ✔ nginx.conf ✔; src/ to implement
-└── docs/               # ✔ all documents listed above
-```
-
-## Assumptions needing your approval
-1. Local PostgreSQL by default for the one-command run; Supabase via `DATABASE_URL` (benchmarks will state which).
-2. Burst design target of 15 calls/s (80 % of daily calls in 8 h, ×5 burst).
-3. Static API keys for v1; operators paste the dashboard key at sign-in.
-4. Backend lives in `src/voxguard/` to match the required `src/` layout (not a separate `backend/` directory).
-5. Seed severity values, category weights and thresholds are unvalidated starting values.
-6. Groq model `llama-3.3-70b-versatile` is a default to verify on your account.
-7. Docs other than README/SUBMISSION live in `docs/`.
-
-## Before submitting
-Fill the repository URL and commit SHA in `SUBMISSION.md`, complete the benchmark tables only from real runs, add a real AI-flaw incident, and freeze the commit before the Sunday 5:00 PM IST cutoff.
+## Troubleshooting
+- **Compose `.env` inline comments:** Docker Compose `env_file:` passes inline `# ...` comments after values as literal text. Keep comments on their own lines (already structured in `.env.example`).
+- **Supabase IPv6 unreachable:** If `db.<project-ref>.supabase.co:5432` fails on an IPv4-only network, use Supabase's IPv4 **Session pooler** string (port `5432`) for `MIGRATION_DATABASE_URL` and **Transaction pooler** (port `6543`) for `DATABASE_URL`.
+- **Groq free-tier rate limits (`HTTP 429` / `413`):** Oversized transcripts automatically split into overlapping turn windows in `ai_evaluator.py`, and HTTP 429 triggers `Retry-After` backoff before falling back safely to `PARTIAL / NEEDS_REVIEW`.
+- **Running `pytest` while Compose `worker` is running:** Always stop `worker` first (`make test` does this automatically) so background workers do not lease test-queued rows mid-test.

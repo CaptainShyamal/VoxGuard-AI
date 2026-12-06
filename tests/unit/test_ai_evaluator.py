@@ -163,3 +163,42 @@ async def test_u14_timeout_rate_limit_and_disabled() -> None:
     )
     assert res_egress.ai_coverage == AiCoverage.EGRESS_BLOCKED
     assert res_egress.egress_pii_clean is False
+
+
+async def test_long_transcript_window_chunking_and_dedup() -> None:
+    turns = tuple(
+        RedactedTurn(
+            idx=i,
+            speaker="agent" if i % 2 == 0 else "customer",
+            text=(
+                "Nobody in your situation loses money here."
+                if i == 52
+                else f"Standard statement line {i} reviewed."
+            ),
+        )
+        for i in range(70)
+    )
+    transcript = RedactedTranscript(turns=turns, pii_summary=PiiSummary(), _redacted_by_service=True)
+    # Turn 52 falls in the overlap zone between window 0 (0..54) and window 1 (51..69).
+    finding = json.dumps(
+        {
+            "findings": [
+                {
+                    "policy_key": "AI-CTX-001",
+                    "turn_index": 52,
+                    "evidence_quote": "Nobody in your situation loses money here.",
+                    "severity": "HIGH",
+                    "confidence": 0.90,
+                    "explanation": "Implicit guarantee.",
+                }
+            ]
+        }
+    )
+    provider = FakeProvider(responses=[finding, finding])
+    res = await evaluate_contextual_policies(
+        transcript, [_ai_policy()], provider, backoff_base_seconds=0.0
+    )
+    assert res.ai_coverage == AiCoverage.FULL
+    assert res.llm_findings_meta["chunk_count"] == 2
+    assert len(res.violations) == 1
+    assert res.violations[0].evidence_turn_index == 52

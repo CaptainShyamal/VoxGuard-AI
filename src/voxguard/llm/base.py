@@ -28,6 +28,10 @@ class LLMUnavailableError(LLMError):
 class LLMRateLimitError(LLMError):
     """Raised when provider responds with HTTP 429 rate limiting."""
 
+    def __init__(self, message: str, *, retry_after_seconds: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
 
 class LLMResponseError(LLMError):
     """Raised when provider returns unusable response payloads."""

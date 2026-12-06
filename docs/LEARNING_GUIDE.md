@@ -1,6 +1,6 @@
-# VoxGuard AI — Teaching Guide (read this before you ask Antigravity to build)
+# VoxGuard AI — Engineering and Defence Guide
 
-You will be questioned live by Yubi engineers. The agent can write code, but **you** must explain it. This guide teaches the whole project from zero.
+You will be questioned live by Yubi engineers. This guide explains the system end to end so you can defend every design decision from first principles.
 
 ---
 
@@ -80,22 +80,17 @@ Four labelled kinds: local measured, simulated-LLM measured, hosted-DB measured,
 | `Dockerfile`, `docker-compose.yml`, `Makefile` | One-command run |
 | `requirements.in/.txt`, `frontend/package-lock.json` | Pinned dependencies (mandatory) |
 | `data/` | Default policies + 8 synthetic sample calls |
-| `docs/` | The blueprint = the specification Antigravity follows |
+| `docs/` | Architecture, ADRs, invariants, schema, API, security, testing, benchmarks, deployment |
 | `src/voxguard/` | Backend (to be built) |
 | `tests/` | Unit, integration, api, db, invariants, adversarial, performance |
 | `frontend/` | React dashboard |
 
-## 5. Your step-by-step plan
-1. **Read** `docs/ARCHITECTURE.md` → `INVARIANTS.md` → `DESIGN_DECISIONS.md` (≈1 hour). Skim the others.
-2. Create a **GitHub repo**, push the folder (check `.env` is not committed).
-3. Create a free **Groq** key (console), put it in `.env` locally. Optional: a **Supabase** project for hosted-DB benchmarks.
-4. Open the folder in Antigravity, follow the setup steps at the top, then paste the block between the PASTE markers in `docs/ANTIGRAVITY_MASTER_PROMPT.md` (if the agent drifts, use the smaller phase prompts in `docs/ANTIGRAVITY_PROMPTS.md`).
-5. After every phase: run `pytest` yourself, read the diff, ask the agent "explain this file to me". Commit.
-6. Run benchmarks yourself, paste real results into the report.
-7. Fill SUBMISSION.md: repo URL, commit SHA (`git rev-parse HEAD`), real benchmark numbers, real AI-flaw incident.
-8. **Freeze**: confirm the exact cutoff date and time with your coordinator; no pushes after it.
-
-If you are short on time (check today's date against the cutoff!): Phases 1, 2, 4, 3, 8 first. A solid backend + tests + honest docs beats a half-built dashboard.
+## 5. Pre-submission verification checklist
+1. **Read** `docs/ARCHITECTURE.md` → `INVARIANTS.md` → `DESIGN_DECISIONS.md` to review core flows and ADRs.
+2. Create your **GitHub repo** and verify `.env` and `.env.*` are git-ignored (`.env.example` only).
+3. Ensure `GROQ_API_KEY` and `DATABASE_URL` stay strictly outside git; run `python scripts/secret_scan.py`.
+4. Verify `make run` or `docker compose up -d --build --wait` + seed + demo succeeds from `.env.example` with zero API keys.
+5. Verify `SUBMISSION.md` has the target repo URL and commit SHA, ≤ 800 words (`wc -w SUBMISSION.md`), and real measured benchmark/test metrics.
 
 ## 6. The AI-flaw log (don't skip, it's mandatory)
 Watch for real agent mistakes while building. Classic ones to check for: an `if exists` then `insert` idempotency check; a score formula that can exceed 100; accepting `{}` from the LLM as "no violations"; tests that mock away the database; hardcoding to the sample files; unpinned dependencies. When you catch one, write: what it generated, why wrong, how you diagnosed it, the fix, the test. Real beats impressive.

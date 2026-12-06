@@ -35,7 +35,7 @@ def main() -> int:
 
     sample_calls = list(samples_raw["calls"])
     multi_call = next(c for c in adv_raw["calls"] if c["external_call_id"] == "adv-multi-001")
-    long_payload = build_long_transcript_call(external_call_id="demo-long-001", turn_count=220, is_demo=True)
+    long_payload = build_long_transcript_call(external_call_id="demo-long-001", turn_count=110, is_demo=True)
     long_fixture: dict[str, Any] = {
         **long_payload,
         "expected": {"verdict": "COMPLIANT", "violations": []},

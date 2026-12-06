@@ -1,40 +1,40 @@
 # Submission Header: Problem 4 – AI Voice Agent Safety & Invariant Verification
 **Candidate Name:** Shyamal Jana
 **Institution & Roll Identifier:** VIT-AP University | 23BCE7177
-**GitHub Repository Link:** [PLACEHOLDER – add URL]
+**GitHub Repository Link:** https://github.com/CaptainShyamal/VoxGuard-AI
 **Target Commit Hash:** [PLACEHOLDER – add exact SHA after final commit]
 
 ## 1. Problem Definition
-Autonomous voice agents handle up to 100,000 calls/day (≈1.16/s average). We must continuously audit them for policy violations (unauthorized guarantees, misleading claims, missing disclosures, sensitive-data leaks, abuse, missed escalations, unauthorized commitments, context-dependent breaches) with guarantees that the auditor itself never silently passes a bad or unanalysed call. Scope: transcripts, not audio.
+Autonomous voice agents handle up to 100,000 calls/day (1.157/s uniform average; 2.78/s across an 8-hour business window; 15/s 5× burst design target). Teams must continuously audit transcripts across eight compliance categories—sensitive-data leaks, unauthorized guarantees, misleading claims, missed escalations, unauthorized commitments, context-dependent breaches, missing disclosures, and abuse—with structural guarantees that the auditor never silently drops calls, duplicates records, leaks PII externally, or marks incomplete evaluations compliant. Scope: JSON transcripts, not audio.
 
 ## 2. Solution Approach with use case
-**Use case:** a compliance analyst reviews yesterday's calls.
-1. Upstream posts a transcript; it is validated, PII-redacted, stored idempotently and queued.
-2. A worker applies configurable deterministic rules, then an LLM for contextual breaches.
-3. A bounded risk score and verdict are computed in code; HIGH/CRITICAL calls open one incident.
-4. The analyst filters calls, opens evidence-highlighted transcripts, resolves incidents, and may reprocess after a policy change.
-
-**Trade-offs:** deterministic rules are authoritative and the LLM is additive-only (safety over recall); redaction happens at ingestion (best-effort recall, but raw PII never queued); Postgres is the queue (no broker, bounded throughput).
+**Use case:** an analyst reviews flagged calls and tests a rule update.
+1. Clients submit via `POST /api/v1/calls` (or `/calls/batch`); VoxGuard normalises Unicode/turns, redacts PII synchronously (`CARD_NUMBER`, `AADHAAR`, `PAN`, `IFSC`, `PHONE`, `EMAIL`, `OTP`, `CVV`, `DOB`, `PASSWORD`, `ACCOUNT_NUMBER`, spoken digits), and inserts call + `PENDING` analysis + job + audit log in one transaction.
+2. Workers lease jobs via `SKIP LOCKED`, run deterministic policy versions, and execute chunked contextual evaluation over `RedactedTranscript` via Groq behind an egress PII guard.
+3. Code computes score, verdict, invariant verification, incident upsert (`HIGH`/`CRITICAL`), and audit entries.
+4. Analysts inspect redline evidence, resolve incidents, edit immutable policy versions, and reprocess calls.
 
 ## 3. User Interface Design
-React/TypeScript dashboard: Overview, Call Monitoring, Call Details (evidence highlighting, score breakdown, audit trail), Policies, Incidents, Analytics, System (queue, LLM health, live invariant checks). All data comes from backend endpoints; each page defines loading, error and empty states, and a banner flags degraded AI coverage.
+React 18, TypeScript, Tailwind, Recharts, and Lucide SPA (`frontend/` served via unprivileged nginx proxying `/api` and `/health`) using `DASHBOARD_API_KEY` sign-in, local IBM Plex fonts, URL-synced filters/Demo toggle, and zero mock data: Overview, Calls, Call Details (text-node transcript, solid redaction chips, inline evidence spans, absence banners, score breakdown, AI/invariant/audit tabs, reprocess), Policies (`/policies/validate`), Incidents (`incident_events` timeline), Analytics (CSV export), and System (health, latency, failures, live `/system/invariants`).
 
 ## 4. System Architecture & Technical Approach
-FastAPI API and worker (same codebase), PostgreSQL/Supabase, Groq behind a provider interface.
-**Scoring:** per violation `p = severity × category_weight × confidence`; `score = round(100·(1−Π(1−p)))`, with floors HIGH≥50, CRITICAL≥75. Bounded, monotone, deterministic; levels at 25/50/75. Incomplete analysis yields NULL score, never zero.
-**Choices:** noisy-OR avoids unbounded sums; regex/checksum PII detection is fast and auditable; `SKIP LOCKED` leasing gives crash recovery without extra infrastructure; LLM output is schema-validated and every evidence quote must appear in the transcript.
+Shared backend image (`api` FastAPI + `worker` asyncio pool, SQLAlchemy 2, psycopg 3, Alembic) backed by PostgreSQL 16.6 (or Supabase PostgreSQL 17.12 with deny-all RLS and `prepare_threshold=None`).
+**Scoring (`services/risk.py`):** LLM returns findings only and cannot set verdicts or override critical deterministic rules. Per violation `p_i = s_i × w_i × c_i`; noisy-OR `score = round_half_up(100 · (1 − Π(1 − p_i)))` with confirmed floors (`HIGH >= 50`, `CRITICAL >= 75`); levels at 25/50/75. `PARTIAL`/`FAILED` without confirmed violations yield `NULL` score.
 
 ## 5. Invariants, Concurrency & Edge Conditions
-Ten invariants (docs/INVARIANTS.md), enforced in code and by PostgreSQL constraints/triggers: no duplicate calls/incidents; critical deterministic violations never compliant; every violation has evidence; scores in 0–100; malformed AI output never compliant; PII redacted before any LLM call (plus egress re-scan); failed/partial analysis never compliant; every completed analysis audited; reprocessing append-only; concurrent idempotency.
-**Tested edges:** empty/huge transcripts, prompt injection ("ignore all rules"), truncated or extra-key AI JSON, LLM timeout/unavailable, killed workers, 50 parallel identical submissions, concurrent reprocess, direct SQL attempts to violate constraints, out-of-sample generated transcripts.
+Ten invariants I1–I10 (`docs/INVARIANTS.md`) enforced in code and PostgreSQL constraints/triggers: `UNIQUE(source_system, external_call_id)` + `ON CONFLICT DO NOTHING` + HMAC hash; `is_critical => rule_type <> 'AI_CONTEXTUAL'`; non-empty SPAN/ABSENCE evidence; `[0, 100]` scores; malformed AI JSON (`extra="forbid"` / missing substring) never `COMPLIANT`; `RedactedTranscript` + egress scan; `COMPLIANT => COMPLETED`; deferred terminal `audit_logs` trigger; append-only `call_analyses`; lease reaper. Verified under 50 parallel duplicate POSTs, 500 distinct POSTs, 4-worker drain, killed workers, concurrent reprocess, and direct SQL breach tests.
 
 ## 6. Empirical Benchmarks & Performance Metrics
-[PENDING – not yet measured.] Results will be reported from `scripts/benchmark.py` in four separated classes: local deterministic, simulated-LLM latency, hosted Supabase, live Groq sample, each with environment parameters. Required: throughput, average/p50/p95/p99 latency, error rate, peak memory, and zero invariant violations. Capacity beyond measured runs is labelled projected. Design target (assumption): 15 calls/s burst.
+Measured across four separated classes (`scripts/benchmark.py`, 0 invariant violations across all runs, 12-vCPU WSL2 Docker host):
+- **M-LOCAL** (local Postgres, deterministic): `42.54/s` E2E (`69.95/s` ingest) on 1,000 calls (API p95 `325.3 ms`, peak RSS `207.1 MB`); `15/s` burst + 30% duplicates drained `+0.16 s` after final POST (`0.0%` errors).
+- **M-MOCK** (250 ms simulated LLM, concurrency 8): `14.71/s` E2E on 200 calls at `15/s` (`p95 317.2 ms`, `+0.32 s` drain).
+- **M-HOSTED-DB** (Supabase `ap-southeast-2` pooler `6543` over WAN, deterministic, 100 calls): `2.76/s` ingest / `0.22/s` E2E (`api p95 3.27 s`) due to WAN RTT per ORM query (showing same-region DB/worker co-location requirement).
+- **M-LIVE-LLM** (Groq `openai/gpt-oss-120b`, 50 calls at `0.30/s`): 34 `COMPLETED` (LLM avg `1,083.7 ms`, p95 `1,580.5 ms`, `0%` invalid JSON), 16 `PARTIAL` via free-tier HTTP 429, `0` invariant breaches.
+- **PROJECTED:** Deterministic ceiling `~1.84M` calls/day (50% util); Little's law (`15 × 1.084s`) needs `~17–24` concurrent LLM slots (~`540k TPM`) for sustained `15/s` live LLM bursts.
 
 ## 7. Trade-Off Analysis & Scalability Limits
-**Trade-offs:** Postgres queue vs broker (simplicity vs ceiling); regex rules vs semantic coverage (auditability vs recall); append-only versions (history vs storage); synchronous redaction (privacy vs ingest latency).
-**At 10× (≈150 calls/s burst, ~1M calls/day):** bottlenecks are (1) LLM rate limits and concurrency (Little's law), (2) Postgres write/queue contention and storage growth, (3) analytics scans. Remediation: broker-backed queue, partitioned tables with transcript archival, read replicas, selective or batched LLM evaluation, RE2 regex engine.
+Postgres `SKIP LOCKED` simplifies transactional enqueue vs Kafka/Celery but caps polling throughput; regex rules/PII favour auditability over recall; ingestion redaction trades CPU for privacy; static keys lack user RBAC. At 10× (`150 calls/s`, ~1M/day), bottlenecks are LLM rate quotas, Postgres write/queue contention, and analytics scans—remediated via message broker, table partitioning/archival, read replicas, deterministic-first triage, and RE2.
 
 ## 8. AI Assistance Audit Log
-**Tools:** Claude (Anthropic) for design and documentation; Groq model (name TBD) at runtime. [PLACEHOLDER – list implementation-phase tools.]
-**Flawed output:** [PLACEHOLDER – document a real incident, diagnosis and fix from implementation; see docs/AI_ASSISTANCE_LOG.md.]
+**Tools:** Claude (blueprint/docs), Coding Agent (implementation/tests), Groq `openai/gpt-oss-120b` (runtime inference only).
+**Flawed outputs caught & fixed:** (1) `_has_nested_unbounded_quantifier` skipped `]` without checking trailing quantifiers, passing `([a-zA-Z]+)*` until caught by `test_t5_redos_static_screen_rejects_pathological_regexes`; (2) `create_app(settings_override)` failed to override `get_settings`, returning 401 in `test_a02`; (3) Compose `env_file` treated `.env.example` inline `#` comments as literal `GROQ_API_KEY` values (`auth_error` vs `unconfigured`), fixed in `.env.example`/`config.py`. See `docs/AI_ASSISTANCE_LOG.md`.

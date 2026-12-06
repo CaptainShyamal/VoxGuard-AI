@@ -32,10 +32,12 @@ evaluate:
 	$(COMPOSE) exec -T api python scripts/evaluate_samples.py data/sample_calls.json
 
 test:
-	$(COMPOSE) exec -T api pytest -q tests
+	$(COMPOSE) stop worker
+	$(COMPOSE) exec -T api pytest -q tests -m "not live_llm"; rc=$$?; $(COMPOSE) start worker; exit $$rc
 
 test-invariants:
-	$(COMPOSE) exec -T api pytest -q tests -m invariant
+	$(COMPOSE) stop worker
+	$(COMPOSE) exec -T api pytest -q tests -m "invariant and not live_llm"; rc=$$?; $(COMPOSE) start worker; exit $$rc
 
 benchmark:
 	$(COMPOSE) exec -T api python scripts/benchmark.py --calls 500 --mode deterministic

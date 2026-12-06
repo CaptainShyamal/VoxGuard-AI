@@ -1,66 +1,52 @@
-# VoxGuard AI — Testing Strategy
+# VoxGuard AI — Testing Strategy & Verification Results
 
-> Status: **plan**. No tests exist yet. Acceptance criteria below are targets the implementation must meet; none has been run.
+> Status: **Verified by execution** against real Docker Compose PostgreSQL 16.6, live Groq (`openai/gpt-oss-120b`), Vitest/jsdom, and headless Chromium CDP checks.
 
 ## 1. Layout and tooling
-`pytest` + `pytest-asyncio`. Integration/DB/API tests run against a real PostgreSQL (the Compose `db` service) — **SQLite is not used**, because constraints, `ON CONFLICT`, triggers and `SKIP LOCKED` are part of what is being verified. LLM tests use a `FakeProvider` (scripted responses, delays, failures) and a `SpyProvider` (records outbound payloads); the real Groq API is used only in an opt-in marker (`-m live_llm`) and never in default CI.
+`pytest` + `pytest-asyncio` against real PostgreSQL (`db` Compose service — **never SQLite**, so `CHECK` constraints, partial unique indexes, `ON CONFLICT DO NOTHING`, triggers, deferred constraint triggers, and `SELECT ... FOR UPDATE SKIP LOCKED` are verified authentically). LLM offline tests use `FakeProvider` and `SpyProvider`; live Groq verification runs via `-m live_llm`. Frontend checks use `tsc --noEmit`, `vite build`, and `vitest run` (`@testing-library/react` + `jsdom`).
 
-```
-tests/
-  unit/          preprocessing, pii, policy_engine, risk, schemas, ai_evaluator (fake provider)
-  integration/   ingestion + worker + DB end to end
-  api/           HTTP contract, auth, error format
-  db/            constraints, triggers, immutability, migrations up/down
-  invariants/    I1-I10 (marker: invariant)
-  adversarial/   prompt injection, malformed AI, hostile regex/input
-  performance/   load harness smoke tests (full runs via scripts/benchmark.py)
-```
-Markers: `invariant`, `slow`, `live_llm`. Seeds are fixed for any randomised test.
+Note: Because `tests/conftest.py` resets the test database, `make test` pauses the background Compose `worker` container cleanly before invoking `pytest` so live workers do not race in-test queue assertions.
 
-## 2. Test matrix
+## 2. Test matrix and observed coverage
 
-| ID | Area | Scenario | Expected outcome / acceptance criterion |
+| ID | Area | Test location | Outcome |
 |---|---|---|---|
-| U-01 | Preprocessing | Unicode confusables, control chars, mixed-case speakers | Canonical turns; speakers mapped; idempotent (`normalise(normalise(x)) == normalise(x)`) |
-| U-02 | Preprocessing | Empty transcript, no agent turn, empty text turns | `ValidationError`; nothing persisted |
-| U-03 | Preprocessing | Very long transcript (at limit, limit + 1) | At limit accepted; +1 → 413/422; processing time within configured budget |
-| U-04 | PII | Cards (Luhn valid/invalid), Aadhaar (Verhoeff), PAN, phone, email, OTP/CVV context, spoken digits | Valid entities redacted to typed tokens; invalid checksums not flagged; recall/precision on the test corpus **reported** (no pre-set claim) |
-| U-05 | PII | Redaction idempotence; tokens stable per value within a call | `redact(redact(x)) == redact(x)` |
-| U-06 | Policy engine | Each rule type: positive, negative, boundary (window edges), case/Unicode variants | Exact expected violations with correct offsets |
-| U-07 | Policy engine | Disclosure after trigger window; escalation within N agent turns | Boundary N passes, N+1 violates |
-| U-08 | Policy engine | Policy generalisation: new policy added via API, no code change | Detected without redeploy |
-| U-09 | Risk | Worked examples A-G from DESIGN_DECISIONS | Exact integers 54, 90, 50, 26, 96, 0, NULL |
-| U-10 | Risk | Seeded random violation sets (≥ 10,000) incl. 100 critical | `0 ≤ score ≤ 100`; monotone when adding a violation; level matches thresholds |
-| U-11 | AI | Valid response; evidence quote verified | Violation stored as `source=AI` |
-| U-12 | AI | Malformed: truncated JSON, wrong types, extra keys, `{}`, prose, markdown-fenced JSON | `ai_coverage=INVALID_OUTPUT`, analysis PARTIAL, never COMPLIANT |
-| U-13 | AI | Fabricated quote not in transcript | Finding dropped, counted in `llm_findings` |
-| U-14 | AI | Timeout, 5xx, 429, no API key | One retry; `TIMEOUT`/`UNAVAILABLE`; PARTIAL; deterministic violations preserved |
-| U-15 | AI | Provider returns severity above policy `max_severity` | Capped |
-| A-01 | API | Auth missing/wrong key per route class | 401; `/health/*` open |
-| A-02 | API | Contract: 202/200/409/413/422 for `POST /calls` | Matches API_DOCUMENTATION |
-| A-03 | API | Filters, keyset pagination stable under concurrent inserts | No duplicates/gaps across pages |
-| A-04 | API | Incident transitions valid/invalid | 200 / 409 |
-| D-01 | DB | Direct SQL inserts violating every `CHECK`, unique and FK | Rejected |
-| D-02 | DB | UPDATE/DELETE on `audit_logs`, terminal `call_analyses`, `violations`, policy definition | Rejected by trigger |
-| D-04 | DB | `incident_events` UPDATE/DELETE | Rejected by trigger |
-| D-03 | DB | Alembic upgrade → downgrade → upgrade on empty DB | Succeeds; schema equals models |
-| I-01…I-10 | Invariants | Per INVARIANTS.md | All pass; `/system/invariants` all 0 |
-| C-01 | Concurrency | 50 parallel identical POSTs | Exactly 1 call/analysis/job; 1×202 + 49×200 |
-| C-02 | Concurrency | 500 parallel distinct POSTs | 500 calls, 500 jobs, 0 errors other than explicit 503s |
-| C-03 | Concurrency | 4 worker processes, 2,000 queued jobs | Each analysis terminal exactly once; no duplicate violations |
-| C-04 | Concurrency | `kill -9` a worker mid-job | Lease expires; job completed once by another worker; no COMPLIANT on incomplete |
-| C-05 | Concurrency | Two simultaneous reprocess requests | One 202, one 409; versions contiguous |
-| F-01 | Failure | DB error injected at each step of finalise | Whole transaction rolled back; retry succeeds; no partial rows |
-| F-02 | Failure | Job attempts exhausted | Job DEAD; analysis FAILED/INCOMPLETE; audit row |
-| R-01 | Reprocess | Reprocess after policy change; failed reprocess | v1 unchanged; failed reprocess keeps previous `current_analysis_id` |
-| S-01 | Security | Injection strings in transcript, SQL metacharacters, `<script>` text | No behaviour change; escaped in UI |
-| S-02 | Security | Built frontend bundle and repo scanned for key patterns | None found |
-| P-01 | Performance | Load harness smoke (e.g. 500 calls, deterministic mode) | Completes with 0 errors; metrics file produced (acceptance of numbers is in BENCHMARK_REPORT) |
-| E-01 | Evaluation | `data/sample_calls.json` | Each fixture meets its `expected` block (LLM-required fixture checked only with LLM enabled; in deterministic-only mode it must be `NEEDS_REVIEW`) |
-| G-01 | Generalisation | Out-of-sample transcripts generated by `simulation/` with a different seed and paraphrased violations | Reported precision/recall per category; no lookup of fixture ids anywhere in `src/` (enforced by a test that greps `src/` for fixture ids) |
+| U-01..U-03 | Preprocessing, speaker mapping, limits | `tests/unit/test_preprocessing.py` (4 tests) | Passed |
+| U-04..U-05 | PII Luhn/Verhoeff, 13-item corpus, idempotence, custom regex | `tests/unit/test_pii.py` (3 tests) | Passed |
+| U-06..U-08 | Deterministic rules, turn windows, dynamic policies, budget | `tests/unit/test_policy_engine.py` (3 tests) | Passed |
+| U-09..U-10 | ADR-06 examples A–G (`54, 90, 50, 26, 96, 0, NULL`), 10,000 seeded sets | `tests/unit/test_risk.py` (2 tests) | Passed |
+| U-11..U-15 | AI strict schema, quote check, severity cap, 429/timeout/disabled, window chunking | `tests/unit/test_ai_evaluator.py` (10 tests) | Passed |
+| A-01..A-04 | API key auth, `APP_ENV=production` guard, 202/200/409/413/422, keyset pagination, incidents/analytics/system | `tests/api/test_api_contracts.py` (3 offline + 1 `-m live_llm`) | Passed |
+| D-01..D-04 | Direct SQL CHECK/FK violations, immutability triggers (`TRG_*`), deferred I8 audit trigger, Alembic `upgrade -> downgrade -> upgrade` | `tests/db/test_constraints_and_triggers.py`, `tests/db/test_migrations.py` (3 tests) | Passed |
+| I-01..I-10 | Forced invariant breaches, `SpyProvider` PII guard, `LLM_FALLBACK_ENABLED=false`, I9 failure retention | `tests/invariants/test_invariants.py` (5 tests) | Passed |
+| C-01..C-05, F-01..F-02 | 50 identical parallel POSTs, 500 distinct parallel POSTs, 4-worker drain, killed worker recovery, concurrent double reprocess, mid-tx failure rollback, dead-lettering | `tests/integration/test_concurrency.py` (6 tests) | Passed |
+| E-01, G-01 | Sample/adversarial fixture evaluation + 40 out-of-sample generated calls (`seed=999`) | `tests/integration/test_evaluation_and_generalisation.py` (2 tests) | Passed |
+| T1, T5, S-01..S-02, G-01 grep | ReDoS AST screening (`([a-zA-Z]+)*` etc.), prompt injection, no fixture ids in `src/`, secret scan | `tests/adversarial/test_security_and_redos.py` (9 tests) | Passed |
+| P-01 | 100-call concurrency smoke & zero invariant violations | `tests/performance/test_smoke.py` (1 test) | Passed |
+| Frontend | `TranscriptView` redactions/absence banners/XSS escaping, `ErrorState` request id, degraded-AI banner + Calls filter URL query mapping | `frontend/src/test/dashboard.test.tsx` (3 tests) | Passed |
 
-## 3. Frontend tests
-Vitest + component tests for loading/error/empty states, filter-to-query-param mapping, evidence highlight offset rendering, and the degraded-LLM banner. Mock only the HTTP layer in tests; the application has no mock data path.
+## 3. Verification commands
+```bash
+# Backend lint, static types, and test suites (requires db healthy, worker stopped)
+docker compose stop worker
+docker compose exec -T api sh -c "ruff check src tests scripts && mypy src && pytest -v tests -m 'not live_llm'"
+docker compose exec -T api pytest -v tests -m live_llm   # requires GROQ_API_KEY + GROQ_MODEL
+docker compose start worker
 
-## 4. CI gates (planned)
-Lint/type-check, unit + integration + invariant suites on every push, coverage report (no coverage % claimed until measured), dependency freeze check (`pip install -r requirements.txt` in clean container), secret scan.
+# Secret scan (tracked repository + built frontend dist bundle)
+python scripts/secret_scan.py
+
+# Frontend TypeScript check, production build, and Vitest suite
+cd frontend && npm run lint && npm run build && npm test
+
+# End-to-end sample and adversarial verification via live HTTP API
+docker compose exec -T api python scripts/demo.py
+docker compose exec -T api python scripts/simulate_adversarial.py
+```
+
+## 4. Latest recorded execution summary
+- Backend (`pytest -v tests -m "not live_llm"`): **51 passed, 1 deselected** (`live_llm`), 0 failed (`ruff check src tests scripts` and `mypy src` passing on 39 files).
+- Backend live Groq (`pytest -v tests -m live_llm`): **1 passed, 51 deselected** (`test_live_groq_implicit_guarantee`).
+- Demo CLI (`scripts/demo.py`, live Groq `openai/gpt-oss-120b`): **12 passed, 0 failed**, `Invariants all_passed=True`.
+- Adversarial CLI (`scripts/simulate_adversarial.py`, live Groq `openai/gpt-oss-120b`): **11 passed, 0 failed**, `invariants=True`.
+- Frontend (`tsc --noEmit`, `tsc -b && vite build`, `vitest run`): **3 passed**, 0 TS errors, 0 browser console errors and 0 horizontal page overflows across 9 headless Chromium views at `1440px` and `768px`.

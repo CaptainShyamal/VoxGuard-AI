@@ -101,6 +101,7 @@ Stores the **redacted** canonical transcript. Raw text is not stored by default.
 | `policy_key` | `text` | NOT NULL, e.g. `FIN-GUARANTEE-001` |
 | `version` | `integer` | NOT NULL `CHECK (>= 1)` |
 | `name` | `text` | NOT NULL |
+| `description` | `text` | NOT NULL DEFAULT `''` |
 | `category` | `text` | NOT NULL, `CHECK` in the 8 categories |
 | `severity` | `severity` | NOT NULL |
 | `rule_type` | `rule_type` | NOT NULL |

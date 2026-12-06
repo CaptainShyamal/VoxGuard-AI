@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from collections.abc import Sequence
-from datetime import UTC, datetime
 import json
 import math
 import os
-from pathlib import Path
 import platform
 import subprocess
 import time
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx

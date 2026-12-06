@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import Sequence
 from typing import Any, cast
@@ -92,12 +93,18 @@ class GroqProvider:
             except (TimeoutError, APITimeoutError) as exc:
                 raise LLMTimeoutError("Groq request timed out") from exc
             except RateLimitError as exc:
-                raise LLMRateLimitError("Groq rate limit (429) exceeded") from exc
+                raise LLMRateLimitError(
+                    "Groq rate limit (429) exceeded",
+                    retry_after_seconds=_extract_retry_after_seconds(exc),
+                ) from exc
             except APIConnectionError as exc:
                 raise LLMUnavailableError(f"Groq network error: {type(exc).__name__}") from exc
             except APIStatusError as exc:
                 if exc.status_code == 429:
-                    raise LLMRateLimitError("Groq rate limit (429) exceeded") from exc
+                    raise LLMRateLimitError(
+                        "Groq rate limit (429) exceeded",
+                        retry_after_seconds=_extract_retry_after_seconds(exc),
+                    ) from exc
                 if exc.status_code >= 500:
                     raise LLMUnavailableError(f"Groq upstream error HTTP {exc.status_code}") from exc
                 raise LLMResponseError(f"Groq rejected request HTTP {exc.status_code}") from exc
@@ -143,3 +150,41 @@ class GroqProvider:
 
         self._cached_health = (now, status)
         return status
+
+
+def _parse_duration_header(raw: str | None) -> float | None:
+    if not raw:
+        return None
+    text = raw.strip().lower()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    total = 0.0
+    matched = False
+    for amount, unit in re.findall(r"(\d+(?:\.\d+)?)\s*(ms|s|m|h)", text):
+        matched = True
+        val = float(amount)
+        if unit == "ms":
+            total += val / 1000.0
+        elif unit == "s":
+            total += val
+        elif unit == "m":
+            total += val * 60.0
+        elif unit == "h":
+            total += val * 3600.0
+    return total if matched else None
+
+
+def _extract_retry_after_seconds(exc: APIStatusError) -> float | None:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if not headers:
+        return None
+    for header_name in ("retry-after", "x-ratelimit-reset-tokens", "x-ratelimit-reset-requests"):
+        parsed = _parse_duration_header(headers.get(header_name))
+        if parsed is not None and parsed > 0:
+            return min(30.0, max(0.5, parsed))
+    return None

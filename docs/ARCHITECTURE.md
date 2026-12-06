@@ -1,6 +1,6 @@
 # VoxGuard AI — Architecture
 
-> Status: **blueprint**. This document specifies the intended design; `src/voxguard/` is not implemented yet.
+> Status: **Implemented and verified**. This document reflects the implemented `src/voxguard/` backend, PostgreSQL schema, worker pool, and React/TypeScript frontend.
 
 ## 1. Scope
 
@@ -60,9 +60,9 @@ Module paths are relative to `src/voxguard/`.
 | 1 | **API layer** (`api/`) | Routing, auth (static API keys), request/response schemas, error mapping | HTTP → JSON | Pydantic, services | Returns RFC 7807-style errors; 503 if DB unreachable; never returns 2xx for a call that was not durably stored |
 | 2 | **Ingestion** (`services/ingestion.py`) | Idempotent intake; computes `content_hash`; one transaction creating call, analysis (PENDING), job, audit row | Validated payload → `{call_id, analysis_id, duplicate}` | Preprocessing, PII, DB | Transaction rolls back wholly on error; duplicate with identical hash → 200 existing; same id with different hash → 409 |
 | 3 | **Preprocessing** (`services/preprocessing.py`) | Unicode NFKC normalisation, control-char stripping, whitespace collapse, speaker mapping (`agent`/`customer`/`system` aliases → canonical), turn ordering, size limits | Raw turns → canonical turns | — | Rejects empty, no-agent-turn, over-limit or malformed input with 422/413; nothing persisted |
-| 4 | **PII redaction** (`services/pii.py`) | Detects entities (card with Luhn, Aadhaar with Verhoeff, PAN, phone, email, IFSC, account number, OTP/CVV by context, DOB, password phrases) → typed tokens `[CARD_1]`; records entity spans/types (not values) | Canonical turns → `RedactedTranscript` + entity metadata | — | Detection is best-effort (recall < 100 %); redaction runs **at ingestion** so raw text is never persisted (unless `STORE_RAW_TRANSCRIPT=true`) or queued |
+| 4 | **PII redaction** (`services/pii.py`) | Detects entities (card with Luhn, Aadhaar with Verhoeff, PAN, phone, email, IFSC, account number, OTP/CVV by context, DOB, password phrases) → typed tokens `[CARD_1]`; records entity spans/types (not values) | Canonical turns → `RedactedTranscript` + entity metadata | — | Detection is best-effort (recall < 100 %); redaction runs **at ingestion** so raw text is never persisted or queued |
 | 5 | **Deterministic policy engine** (`services/policy_engine.py`) | Evaluates `PATTERN_FORBIDDEN`, `DISCLOSURE_REQUIRED`, `ESCALATION_REQUIRED`, `PII_DISCLOSURE` rules; emits violations with span or absence evidence | Redacted transcript + enabled policy versions → violations | Policy repository | Pure and total: a rule error marks the analysis FAILED (never skipped silently); per-call time budget guards pathological regexes |
-| 6 | **AI evaluator** (`services/ai_evaluator.py`, `llm/`) | Builds injection-hardened prompt, calls provider, validates JSON against schema, verifies each evidence quote is a substring of the redacted transcript, caps severity per policy | Redacted transcript + AI policies → validated AI findings | LLM provider abstraction | Timeout/unavailable/invalid output → one retry, then `ai_coverage` = TIMEOUT / UNAVAILABLE / INVALID_OUTPUT and analysis = **PARTIAL**, never compliant |
+| 6 | **AI evaluator** (`services/ai_evaluator.py`, `llm/`) | Builds injection-hardened prompt, chunks oversized transcripts into overlapping turn windows, calls provider, validates JSON against strict schema (`extra="forbid"`), verifies each evidence quote is a substring of the redacted transcript, caps severity per policy | Redacted transcript + AI policies → validated AI findings | LLM provider abstraction | Timeout/unavailable/invalid output → bounded retries (plus `Retry-After`/reset-token backoff on 429), then `ai_coverage` = TIMEOUT / UNAVAILABLE / INVALID_OUTPUT and analysis = **PARTIAL**, never compliant |
 | 7 | **Risk scoring** (`services/risk.py`) | Pure function: violations + scoring profile → score, level, verdict | Violations → `(score 0-100, level, verdict)` | Scoring profile | Pure, deterministic, clamped; unit-tested exhaustively (see §7) |
 | 8 | **Invariant verifier** (`services/invariants.py`) | Pre-commit assertions on the finalisation payload; SQL audit queries for the monitoring page | Final payload → pass / `InvariantViolation` | Risk, DB | On breach: transaction rolled back, analysis recorded FAILED (`INVARIANT_BREACH`), audit event + metric raised |
 | 9 | **Incident management** (`services/incidents.py`) | Upserts one incident per call when verdict is NON_COMPLIANT with level ≥ HIGH; status workflow OPEN → INVESTIGATING → RESOLVED / FALSE_POSITIVE | Finalised analysis → incident | DB | Part of the finalise transaction; unique `call_id` prevents duplicates |
@@ -143,6 +143,6 @@ UI states: every page defines **loading** (skeletons), **error** (message + requ
 - LLM concurrency needed follows Little's law: `concurrency ≈ λ × L`, where `L` is measured provider latency. `L` is unknown until measured; see [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md).
 - Ingestion cost (validate + regex PII + one transaction) is CPU/DB bound and expected to be far below the LLM step, but this must be measured.
 
-## 10. Repository layout (planned)
+## 10. Repository layout
 
 See [README.md](../README.md#repository-structure).
