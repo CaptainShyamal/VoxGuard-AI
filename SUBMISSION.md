@@ -2,7 +2,7 @@
 **Candidate Name:** Shyamal Jana
 **Institution & Roll Identifier:** VIT-AP University | 23BCE7177
 **GitHub Repository Link:** https://github.com/CaptainShyamal/VoxGuard-AI
-**Target Commit Hash:** [PLACEHOLDER – add exact SHA after final commit]
+**Target Commit Hash:** See final frozen SHA on `main` branch (submitted separately)
 
 ## 1. Problem Definition
 Autonomous voice agents handle up to 100,000 calls/day (1.157/s uniform average; 2.78/s across an 8-hour business window; 15/s 5× burst design target). Teams must continuously audit transcripts across eight compliance categories—sensitive-data leaks, unauthorized guarantees, misleading claims, missed escalations, unauthorized commitments, context-dependent breaches, missing disclosures, and abuse—with structural guarantees that the auditor never silently drops calls, duplicates records, leaks PII externally, or marks incomplete evaluations compliant. Scope: JSON transcripts, not audio.
@@ -19,7 +19,7 @@ React 18, TypeScript, Tailwind, Recharts, and Lucide SPA (`frontend/` served via
 
 ## 4. System Architecture & Technical Approach
 Shared backend image (`api` FastAPI + `worker` asyncio pool, SQLAlchemy 2, psycopg 3, Alembic) backed by PostgreSQL 16.6 (or Supabase PostgreSQL 17.12 with deny-all RLS and `prepare_threshold=None`).
-**Scoring (`services/risk.py`):** LLM returns findings only and cannot set verdicts or override critical deterministic rules. Per violation `p_i = s_i × w_i × c_i`; noisy-OR `score = round_half_up(100 · (1 − Π(1 − p_i)))` with confirmed floors (`HIGH >= 50`, `CRITICAL >= 75`); levels at 25/50/75. `PARTIAL`/`FAILED` without confirmed violations yield `NULL` score.
+**Scoring (`services/risk.py`):** LLM returns findings only and cannot set verdicts or override critical deterministic rules. Per violation `p_i = s_i × w_i × c_i`; noisy-OR `score = round_half_up(100 · (1 − Π(1 − p_i)))` with confirmed floors (`HIGH >= 50`, `CRITICAL >= 75`); levels at 25/50/75. `FAILED` or violation-free `PARTIAL` yields `NULL` score.
 
 ## 5. Invariants, Concurrency & Edge Conditions
 Ten invariants I1–I10 (`docs/INVARIANTS.md`) enforced in code and PostgreSQL constraints/triggers: `UNIQUE(source_system, external_call_id)` + `ON CONFLICT DO NOTHING` + HMAC hash; `is_critical => rule_type <> 'AI_CONTEXTUAL'`; non-empty SPAN/ABSENCE evidence; `[0, 100]` scores; malformed AI JSON (`extra="forbid"` / missing substring) never `COMPLIANT`; `RedactedTranscript` + egress scan; `COMPLIANT => COMPLETED`; deferred terminal `audit_logs` trigger; append-only `call_analyses`; lease reaper. Verified under 50 parallel duplicate POSTs, 500 distinct POSTs, 4-worker drain, killed workers, concurrent reprocess, and direct SQL breach tests.
