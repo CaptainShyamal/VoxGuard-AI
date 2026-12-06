@@ -153,17 +153,18 @@ export function CallDetailsPage(): JSX.Element {
         <div className="flex flex-wrap items-center gap-2.5">
           <VerdictBadge verdict={cur?.verdict} />
           {cur && cur.risk_score !== null ? (
-            <div className="inline-flex items-center gap-1.5 rounded border border-line bg-canvas px-2 py-1 text-xs">
-              <span className="font-semibold tabular-nums text-ink">{cur.risk_score}</span>
+            <div
+              className="inline-flex items-center gap-1.5 rounded border border-line bg-canvas px-2 py-1 text-xs"
+              title={
+                cur.score_is_lower_bound
+                  ? 'Lower bound score only because AI evaluation did not complete.'
+                  : 'Final computed risk score'
+              }
+            >
+              <span className="font-semibold tabular-nums text-ink">
+                {cur.score_is_lower_bound ? `>= ${cur.risk_score}` : cur.risk_score}
+              </span>
               <SeverityBadge severity={cur.risk_level} />
-              {cur.score_is_lower_bound ? (
-                <span
-                  className="text-ink-muted"
-                  title="Lower bound only because AI evaluation did not complete."
-                >
-                  min
-                </span>
-              ) : null}
             </div>
           ) : (
             <span
@@ -275,8 +276,8 @@ export function CallDetailsPage(): JSX.Element {
                         </div>
                         <div className="mt-1 text-sm font-medium text-ink">{v.policy_name}</div>
                         <div className="mt-0.5 text-xs text-ink-muted">
-                          {formatCategory(v.category)} ·{' '}
-                          {v.source === 'DETERMINISTIC' ? 'Deterministic' : `AI (${v.confidence})`} ·{' '}
+                          {formatCategory(v.category)},{' '}
+                          {v.source === 'DETERMINISTIC' ? 'Deterministic' : `AI (${v.confidence})`},{' '}
                           {v.evidence_type === 'SPAN' && v.evidence_turn_index !== null
                             ? `Turn #${v.evidence_turn_index}`
                             : 'Absence check'}
@@ -405,7 +406,7 @@ export function CallDetailsPage(): JSX.Element {
                       </div>
                       <div className="mt-0.5 text-ink-muted">
                         Actor {log.actor}
-                        {log.request_id ? ` · req ${log.request_id.slice(0, 8)}` : ''}
+                        {log.request_id ? `, req ${log.request_id.slice(0, 8)}` : ''}
                       </div>
                     </li>
                   ))}

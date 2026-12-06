@@ -71,6 +71,11 @@ def get_analytics_summary(
                 COUNT(*) FILTER (WHERE ca.verdict = 'NEEDS_REVIEW') AS needs_review_calls,
                 COUNT(*) FILTER (WHERE ca.verdict = 'INCOMPLETE') AS incomplete_calls,
                 COUNT(*) FILTER (
+                    WHERE ca.status IN ('PARTIAL', 'FAILED')
+                       OR ca.verdict = 'NEEDS_REVIEW'
+                       OR ca.status IS NULL
+                ) AS needing_attention_calls,
+                COUNT(*) FILTER (
                     WHERE ca.ai_coverage IN ('TIMEOUT', 'UNAVAILABLE', 'INVALID_OUTPUT', 'EGRESS_BLOCKED')
                 ) AS degraded_ai_calls,
                 AVG(ca.risk_score)::float AS average_risk_score,
@@ -136,6 +141,7 @@ def get_analytics_summary(
         "non_compliant_calls": int(row["non_compliant_calls"] or 0),
         "needs_review_calls": int(row["needs_review_calls"] or 0),
         "incomplete_calls": int(row["incomplete_calls"] or 0),
+        "needing_attention_calls": int(row["needing_attention_calls"] or 0),
         "total_violations": viol_count,
         "open_incidents": int(inc_row["open_incidents"] or 0),
         "critical_incidents": int(inc_row["critical_incidents"] or 0),

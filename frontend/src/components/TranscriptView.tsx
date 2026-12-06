@@ -167,7 +167,7 @@ export function TranscriptView({
     <div className="rounded border border-line bg-panel">
       <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
         <div className="text-xs font-medium text-ink">
-          Redacted transcript ({turns.length} turns · {piiSummary.total_redactions} redactions)
+          Redacted transcript ({turns.length} turns, {piiSummary.total_redactions} redactions)
         </div>
         <div className="text-xs text-ink-muted">Click highlighted evidence to inspect</div>
       </div>
@@ -214,7 +214,7 @@ export function TranscriptView({
                     </div>
                     <div className="tabular-nums text-ink-muted">
                       #{String(turn.idx).padStart(2, '0')}
-                      {turn.offset_seconds !== null ? ` · ${formatDuration(turn.offset_seconds)}` : ''}
+                      {turn.offset_seconds !== null ? `, ${formatDuration(turn.offset_seconds)}` : ''}
                     </div>
                   </div>
                   {allTurnViols.length > 0 ? (
@@ -323,7 +323,7 @@ function AbsenceBanner({
       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sev-high" strokeWidth={1.75} aria-hidden="true" />
       <div className="min-w-0">
         <div className="font-medium text-ink">
-          {violation.policy_name} ({formatSeverity(violation.severity)} · Absence)
+          {violation.policy_name} ({formatSeverity(violation.severity)}, Absence)
         </div>
         <div className="mt-0.5 text-ink-muted">
           {violation.description}

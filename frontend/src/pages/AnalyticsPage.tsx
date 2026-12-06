@@ -284,7 +284,7 @@ export function AnalyticsPage(): JSX.Element {
                       fontSize: 12,
                     }}
                   />
-                  <Bar dataKey="violations" fill="var(--sev-high)" radius={[0, 2, 2, 0]}>
+                  <Bar dataKey="violations" fill="var(--accent)" radius={[0, 2, 2, 0]}>
                     <LabelList dataKey="violations" position="right" style={{ fill: 'var(--ink)', fontSize: 12 }} />
                   </Bar>
                 </BarChart>

@@ -232,6 +232,7 @@ export interface AnalyticsSummary {
   non_compliant_calls: number;
   needs_review_calls: number;
   incomplete_calls: number;
+  needing_attention_calls: number;
   total_violations: number;
   open_incidents: number;
   critical_incidents: number;

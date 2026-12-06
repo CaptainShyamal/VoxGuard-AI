@@ -55,6 +55,11 @@ export function SystemPage(): JSX.Element {
     return <ErrorState resource="system health" error={error} onRetry={load} />;
   }
 
+  const formatSystemLlmState = (raw: string): string => {
+    const cleaned = raw.replace(/_/g, ' ').trim();
+    return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase() : 'Unknown';
+  };
+
   const componentRows = [
     {
       name: 'API process',
@@ -66,13 +71,13 @@ export function SystemPage(): JSX.Element {
       name: 'Database',
       state: status.database_connected ? 'Connected' : 'Unreachable',
       ok: status.database_connected,
-      detail: `${status.database_source} · ${status.database_version ?? 'No version reported'}`,
+      detail: `${status.database_source === 'local' ? 'Local' : status.database_source === 'supabase' ? 'Supabase' : 'External'}, ${status.database_version ?? 'No version reported'}`,
     },
     {
       name: 'LLM provider',
-      state: status.llm_status === 'healthy' ? 'Healthy' : status.llm_status,
+      state: formatSystemLlmState(status.llm_status),
       ok: status.llm_status === 'healthy',
-      detail: `${status.llm_provider}${status.llm_model ? ` · ${status.llm_model}` : ''} · fallback ${
+      detail: `${status.llm_provider}${status.llm_model ? ` (${status.llm_model})` : ''}, fallback ${
         status.llm_fallback_enabled ? 'enabled' : 'disabled'
       }`,
     },
@@ -80,9 +85,9 @@ export function SystemPage(): JSX.Element {
       name: 'Job queue',
       state: status.queue_depth === 0 ? 'Idle' : `${status.queue_depth} queued`,
       ok: true,
-      detail: `Queued ${status.jobs_by_status.QUEUED ?? 0} · Leased ${status.jobs_by_status.LEASED ?? 0} · Dead ${status.jobs_by_status.DEAD ?? 0}${
+      detail: `Queued ${status.jobs_by_status.QUEUED ?? 0}, Leased ${status.jobs_by_status.LEASED ?? 0}, Dead ${status.jobs_by_status.DEAD ?? 0}${
         status.oldest_queued_age_seconds !== null
-          ? ` · Oldest ${status.oldest_queued_age_seconds}s`
+          ? `, Oldest ${status.oldest_queued_age_seconds}s`
           : ''
       }`,
     },
@@ -90,7 +95,7 @@ export function SystemPage(): JSX.Element {
       name: 'Worker latency',
       state: status.latency_p95_ms !== null ? `p95 ${status.latency_p95_ms} ms` : 'Not measured',
       ok: true,
-      detail: `p50 ${status.latency_p50_ms ?? 'Not measured'} ms · Completed ${status.analyses_by_status.COMPLETED ?? 0} · Partial ${status.analyses_by_status.PARTIAL ?? 0} · Failed ${status.analyses_by_status.FAILED ?? 0}`,
+      detail: `p50 ${status.latency_p50_ms ?? 'Not measured'} ms, Completed ${status.analyses_by_status.COMPLETED ?? 0}, Partial ${status.analyses_by_status.PARTIAL ?? 0}, Failed ${status.analyses_by_status.FAILED ?? 0}`,
     },
   ];
 
@@ -233,7 +238,10 @@ export function SystemPage(): JSX.Element {
                       <StatusBadge kind="analysis" value={er.status as AnalysisStatus} />
                     </td>
                     <td className="px-3 text-ink-muted">
-                      {er.ai_coverage.toLowerCase().replace(/_/g, ' ')}
+                      {(() => {
+                        const txt = er.ai_coverage.toLowerCase().replace(/_/g, ' ');
+                        return txt.charAt(0).toUpperCase() + txt.slice(1);
+                      })()}
                     </td>
                     <td className="px-3 text-ink-muted">
                       {er.error_code ?? ''} {er.error_detail ?? ''}

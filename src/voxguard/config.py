@@ -61,8 +61,20 @@ class Settings(BaseSettings):
     @field_validator("GROQ_API_KEY", mode="before")
     @classmethod
     def _empty_secret_to_none(cls, value: object) -> object:
-        if isinstance(value, str) and not value.strip():
-            return None
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped or stripped.startswith("#"):
+                return None
+        return value
+
+    @field_validator("GROQ_MODEL", mode="before")
+    @classmethod
+    def _empty_model_comment_to_blank(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped or stripped.startswith("#"):
+                return ""
+            return stripped
         return value
 
     @field_validator("MIGRATION_DATABASE_URL", mode="before")

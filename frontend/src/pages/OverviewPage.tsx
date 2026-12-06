@@ -132,7 +132,7 @@ export function OverviewPage(): JSX.Element {
   }
 
   const incompleteCount = summary.partial_calls + summary.failed_calls;
-  const attentionCount = summary.partial_calls + summary.failed_calls + summary.needs_review_calls;
+  const attentionCount = summary.needing_attention_calls;
 
   const bandItems: SummaryBandItem[] = [
     {
@@ -140,7 +140,7 @@ export function OverviewPage(): JSX.Element {
       label: 'Calls analysed',
       value: String(summary.processed_calls),
       definition: 'Calls whose current analysis reached a terminal state (Complete, Partial, or Failed).',
-      caption: `${summary.total_calls} total · ${summary.pending_calls} pending`,
+      caption: `${summary.total_calls} total, ${summary.pending_calls} pending`,
     },
     {
       key: 'compliance',
@@ -180,7 +180,7 @@ export function OverviewPage(): JSX.Element {
       label: 'Needing attention',
       value: String(attentionCount),
       definition: 'Calls in Partial, Failed, or Needs review state requiring analyst or system follow-up.',
-      caption: `${summary.partial_calls} partial · ${summary.failed_calls} failed`,
+      caption: `${summary.partial_calls} partial, ${summary.failed_calls} failed`,
       tone: attentionCount > 0 ? 'medium' : 'default',
     },
   ];

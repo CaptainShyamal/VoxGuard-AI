@@ -14,6 +14,7 @@ services:
       - pgdata:/var/lib/postgresql/data
 
   migrate:
+    image: yubi-challenge-voxguard-ai-backend:local
     build: .
     env_file: [.env]
     command: ["alembic", "upgrade", "head"]
@@ -22,7 +23,8 @@ services:
         condition: service_healthy
 
   api:
-    build: .
+    image: yubi-challenge-voxguard-ai-backend:local
+    pull_policy: never
     env_file: [.env]
     ports:
       - "8000:8000"
@@ -37,7 +39,8 @@ services:
       start_period: 10s
 
   worker:
-    build: .
+    image: yubi-challenge-voxguard-ai-backend:local
+    pull_policy: never
     env_file: [.env]
     command: ["python", "-m", "voxguard.worker"]
     depends_on:

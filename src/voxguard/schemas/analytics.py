@@ -21,6 +21,7 @@ class AnalyticsSummaryResponse(BaseModel):
     non_compliant_calls: int
     needs_review_calls: int
     incomplete_calls: int
+    needing_attention_calls: int
     total_violations: int
     open_incidents: int
     critical_incidents: int
